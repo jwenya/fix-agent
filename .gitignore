@@ -186,3 +186,6 @@ pyrightconfig.json
 
 # End of https://www.toptal.com/developers/gitignore/api/python
 
+
+# Local research metadata, cache and reports
+/research_records/

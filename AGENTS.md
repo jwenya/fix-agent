@@ -107,3 +107,8 @@ Use these component names in parentheses for `fix`, `feat`, `enh`, and `ref` com
 - `benchmarks` - Changes to benchmark runners (swebench, inspector)
 - `cli` - Changes to CLI argument handling
 - `deps` - Dependency updates
+
+## Agent 交互界面
+
+Agent 向用户输出的每条命令都必须由当前 UI 单独渲染，清楚区分可输入的命令、用途说明和执行结果。此约定适用于终端及后续新增界面；命令文本应保留可直接复制的原文。
+

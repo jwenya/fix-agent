@@ -3,10 +3,10 @@ or https://minimal-agent.com for a tutorial on the basic building principles.
 """
 
 import json
-import logging
-import time
-import traceback
-from pathlib import Path
+import logging #记录程序运行信息
+import time    #计算用时
+import traceback  #获取出错时的调用信息
+from pathlib import Path  
 
 from jinja2 import StrictUndefined, Template
 from pydantic import BaseModel
@@ -16,7 +16,7 @@ from minisweagent.exceptions import FormatError, InterruptAgentFlow, LimitsExcee
 from minisweagent.utils.serialize import recursive_merge
 
 
-class AgentConfig(BaseModel):
+class AgentConfig(BaseModel): #继承了BaseModel，因此后续可以调用里面的方法
     """Check the config files in minisweagent/config for example settings."""
 
     system_template: str
@@ -43,7 +43,7 @@ class DefaultAgent:
         self.model = model
         self.env = env
         self.extra_template_vars = {}
-        self.logger = logging.getLogger("agent")
+        self.logger = logging.getLogger("agent") #获取一个叫agent的日志记录器
         self.cost = 0.0
         self.n_calls = 0
         self.n_consecutive_format_errors = 0
@@ -51,7 +51,7 @@ class DefaultAgent:
 
     def get_template_vars(self, **kwargs) -> dict:
         return recursive_merge(
-            self.config.model_dump(),
+            self.config.model_dump(),#将配置对象转化为字典
             self.env.get_template_vars(),
             self.model.get_template_vars(),
             {
@@ -68,7 +68,7 @@ class DefaultAgent:
 
     def add_messages(self, *messages: dict) -> list[dict]:
         self.logger.debug(messages)  # set log level to debug to see
-        self.messages.extend(messages)
+        self.messages.extend(messages)  #追加消息进入消息历史
         return list(messages)
 
     def handle_uncaught_exception(self, e: Exception) -> list[dict]:
@@ -78,7 +78,7 @@ class DefaultAgent:
                 content=str(e),
                 extra={
                     "exit_status": type(e).__name__,
-                    "submission": "",
+                    "submission": "",      #通常放agent完成任务后提交的最终结果，一般为字符串
                     "exception_str": str(e),
                     "traceback": traceback.format_exc(),
                 },
@@ -88,16 +88,16 @@ class DefaultAgent:
     def run(self, task: str = "", **kwargs) -> dict:
         """Run step() until agent is finished. Returns dictionary with exit_status, submission keys."""
         self.extra_template_vars |= {"task": task, **kwargs}
-        self.messages = []
+        self.messages = [] #清空消息历史，为本次任务创建一个新的消息列表
         self.add_messages(
             self.model.format_message(role="system", content=self._render_template(self.config.system_template)),
             self.model.format_message(role="user", content=self._render_template(self.config.instance_template)),
-        )
+        )#准备工作
         while True:
             try:
                 self.step()
                 self.n_consecutive_format_errors = 0  # reset on any clean step
-            except FormatError as e:
+            except FormatError as e:  #e是异常类FormatError的一个实例对象
                 # The call was billed before parsing failed, so query() never got to charge it.
                 self.cost += e.messages[0].get("extra", {}).get("cost", 0.0)
                 self.n_consecutive_format_errors += 1
@@ -112,16 +112,16 @@ class DefaultAgent:
                     )
                 else:
                     self.add_messages(*e.messages)
-            except InterruptAgentFlow as e:
+            except InterruptAgentFlow as e: #处理流程中断，加入消息保存记录根据最后一条消息判断是否退出循环
                 self.add_messages(*e.messages)
-            except Exception as e:
+            except Exception as e:  #处理前面没有捕获的其他异常，先加入消息历史，raise重新抛出当前处理的异常，执行finally里的保存操作，异常向外传播
                 self.handle_uncaught_exception(e)
                 raise
             finally:
                 self.save(self.config.output_path)
             if self.messages[-1].get("role") == "exit":
                 break
-        return self.messages[-1].get("extra", {})
+        return self.messages[-1].get("extra", {}) #返回最终消息结果
 
     def step(self) -> list[dict]:
         """Query the LM, execute actions."""
@@ -147,9 +147,9 @@ class DefaultAgent:
             )
         self.n_calls += 1
         message = self.model.query(self.messages)
-        self.cost += message.get("extra", {}).get("cost", 0.0)
+        self.cost += message.get("extra", {}).get("cost", 0.0) #累计本次费用
         self.add_messages(message)
-        return message
+        return message #返回模型回复
 
     def execute_actions(self, message: dict) -> list[dict]:
         """Execute actions in message, add observation messages, return them."""
@@ -170,12 +170,12 @@ class DefaultAgent:
                     "agent": self.config.model_dump(mode="json"),
                     "agent_type": f"{self.__class__.__module__}.{self.__class__.__name__}",
                 },
-                "mini_version": __version__,
+                "mini_version": __version__, #agent的程序版本
                 "exit_status": last_extra.get("exit_status", ""),
                 "submission": last_extra.get("submission", ""),
             },
             "messages": self.messages,
-            "trajectory_format": "mini-swe-agent-1.1",
+            "trajectory_format": "mini-swe-agent-1.1", #运行记录的格式版本
         }
         return recursive_merge(agent_data, self.model.serialize(), self.env.serialize(), *extra_dicts)
 
@@ -186,5 +186,5 @@ class DefaultAgent:
         data = self.serialize(*extra_dicts)
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, indent=2))
-        return data
+            path.write_text(json.dumps(data, indent=2))  #按照json格式写入，并保持两格缩进使得更易读
+        return   #保存的同时返回data,方便后续的使用

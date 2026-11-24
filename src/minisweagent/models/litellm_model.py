@@ -21,7 +21,7 @@ from minisweagent.models.utils.cache_control import set_cache_control
 from minisweagent.models.utils.openai_multimodal import expand_multimodal_content
 from minisweagent.models.utils.retry import retry
 
-logger = logging.getLogger("litellm_model")
+logger = logging.getLogger("litellm_model")  #创建一个日志记录器
 
 
 class LitellmModelConfig(BaseModel):
@@ -42,7 +42,7 @@ class LitellmModelConfig(BaseModel):
         "<returncode>{{output.returncode}}</returncode>\n<output>\n{{output.output}}</output>"
     )
     """Template used to render the observation after executing an action."""
-    multimodal_regex: str = ""
+    multimodal_regex: str = ""  #识别消息中多模态内容
     """Regex to extract multimodal content. Empty string disables multimodal processing."""
 
 
@@ -56,17 +56,17 @@ class LitellmModel:
         KeyboardInterrupt,
     ]
 
-    def __init__(self, *, config_class: Callable = LitellmModelConfig, **kwargs):
+    def __init__(self, *, config_class: Callable = LitellmModelConfig, **kwargs): #创建并且保存初始对象
         self.config = config_class(**kwargs)
         if self.config.litellm_model_registry and Path(self.config.litellm_model_registry).is_file():
             litellm.utils.register_model(json.loads(Path(self.config.litellm_model_registry).read_text()))
-
+    #执行实际请求
     def _query(self, messages: list[dict[str, str]], **kwargs):
         try:
-            return litellm.completion(
-                model=self.config.model_name,
-                messages=messages,
-                tools=[BASH_TOOL],
+            return litellm.completion(#调用第三方库LiteLLM的completion(),由它联系模型，返回响应
+                model=self.config.model_name,#指定调用的模型，即自己的配置
+                messages=messages,#发送给模型的对话历史
+                tools=[BASH_TOOL],#模型可以使用Bash命令工具
                 **(self.config.model_kwargs | kwargs),
             )
         except litellm.exceptions.AuthenticationError as e:
@@ -77,7 +77,7 @@ class LitellmModel:
         prepared = [{k: v for k, v in msg.items() if k != "extra"} for msg in messages]
         prepared = _reorder_anthropic_thinking_blocks(prepared)
         return set_cache_control(prepared, mode=self.config.set_cache_control)
-
+    #管理请求流程
     def query(self, messages: list[dict[str, str]], **kwargs) -> dict:
         for attempt in retry(logger=logger, abort_exceptions=self.abort_exceptions):
             with attempt:
@@ -88,7 +88,7 @@ class LitellmModel:
         try:
             actions = self._parse_actions(response)
         except FormatError as e:
-            e.messages[0]["extra"].update(cost_output)
+            e.messages[0]["extra"].update(cost_output)#给异常携带的第一条消息补上费用信息，虽然格式错误，但是调用产生了费用
             try:
                 e.messages[0]["extra"]["response"] = response.model_dump(mode="json")
             except Exception:
@@ -107,7 +107,7 @@ class LitellmModel:
 
     def _calculate_cost(self, response) -> dict[str, float]:
         try:
-            cost = litellm.cost_calculator.completion_cost(response, model=self.config.model_name)
+            cost = litellm.cost_calculator.completion_cost(response, model=self.config.model_name) #将模型回复与模型名称交给litellm内置的计算器
             if cost <= 0.0:
                 raise ValueError(f"Cost must be > 0.0, got {cost}")
         except Exception as e:
@@ -121,9 +121,9 @@ class LitellmModel:
                     "https://klieret.short.gy/mini-local-models. "
                     " Still stuck? Please open a github issue at https://github.com/SWE-agent/mini-swe-agent/issues/new/choose!"
                 )
-                logger.critical(msg)
-                raise RuntimeError(msg) from e
-        return {"cost": cost}
+                logger.critical(msg) 
+                raise RuntimeError(msg) from e 
+        return {"cost": cost} #这里包含两种概况，第一种正常计费，第二种标记为“ignore_errors”,返回cost=0.0
 
     def _parse_actions(self, response) -> list[dict]:
         """Parse tool calls from the response. Raises FormatError if unknown tool."""
@@ -136,7 +136,7 @@ class LitellmModel:
 
     def format_message(self, **kwargs) -> dict:
         return expand_multimodal_content(kwargs, pattern=self.config.multimodal_regex)
-
+#把动作执行结果（动作，动作执行结果，模板变量）整理成消息
     def format_observation_messages(
         self, message: dict, outputs: list[dict], template_vars: dict | None = None
     ) -> list[dict]:
