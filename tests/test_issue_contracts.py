@@ -142,3 +142,75 @@ def test_feature_draft_contains_issue_context(tmp_path):
     result = handle_issue(context, {"type": "feature_request", "reason": "requires feasibility review"})
     assert result.outcome == "awaiting_review" and "Add method X" in result.reply.body
     assert "requires feasibility review" in result.reply.body and not result.reply.published
+
+
+def test_diagnosis_reply_survives_structured_handoff(tmp_path):
+    from workflow import finish_bug
+
+    trace = tmp_path / "diagnosis.json"
+    trace.write_text('{"messages":[]}', encoding="utf-8")
+    diagnosis = DiagnosisResult.from_text('details<final_reply>请使用正确的配置。</final_reply>\nDIAGNOSIS_RESULT: {"status":"environment_or_usage","evidence":"config mismatch"}', str(trace))
+    context = TaskContext.create({"title": "config"}, 8, "a/b", tmp_path, tmp_path)
+    result = WorkflowResult(context, ClassificationResult("bug", "error"), diagnosis)
+    finish_bug(result)
+    assert result.reply.body == "请使用正确的配置。" and result.context.stage == "review"
+    assert result.outcome == "awaiting_review" and result.repair is None
+    assert read_report(trace)["final_reply"] == result.reply.body
+    assert read_report(context.artifact_root / "workflow.result.json")["diagnosis"]["reply_draft"] == result.reply.body
+
+
+def test_invalid_diagnosis_is_failed_at_diagnosis_stage(tmp_path):
+    from workflow import finish_bug
+
+    context = TaskContext.create({"title": "bug"}, 9, "a/b", tmp_path, tmp_path)
+    result = WorkflowResult(context, ClassificationResult("bug", "error"), DiagnosisResult.from_text("bad output"))
+    finish_bug(result)
+    report = read_report(context.artifact_root / "workflow.result.json")
+    assert report["outcome"] == "failed" and report["error"]["stage"] == "diagnosis"
+    assert report["context"]["stage"] == "diagnosis" and report["repair"] is None
+    assert "格式校验未通过" in result.reply.body and not result.reply.published
+
+
+def test_verified_but_undeliverable_is_not_success(tmp_path):
+    from contracts import RepairOutcome, ValidationResult
+    from workflow import finish_bug
+
+    context = TaskContext.create({"title": "bug"}, 10, "a/b", tmp_path, tmp_path)
+    diagnosis = DiagnosisResult("confirmed_repo_bug", "source evidence")
+    validation = ValidationResult("candidate_patch", "abc", None, None, None,
+                                  failed_checks=("patch_delivery",))
+    repair = RepairOutcome("verified", "report.json", None, validation, "not_deliverable")
+    result = WorkflowResult(context, ClassificationResult("bug", "error"), diagnosis, repair)
+    finish_bug(result)
+    assert result.outcome == "failed" and result.error["stage"] == "validation"
+    assert "交付失败" in result.reply.body and "已通过" not in result.reply.body
+
+
+def test_real_validation_evidence_reaches_review_draft(tmp_path):
+    import hashlib
+    from dataclasses import asdict
+    from validation import check, repair_outcome
+    from workflow import finish_bug
+
+    project = ProjectConfig("a/b", tmp_path, Path(sys.executable))
+    script = tmp_path / "check.py"
+    target = tmp_path / "candidate.txt"
+    script.write_text("from pathlib import Path\nimport sys\nif Path('candidate.txt').read_text() != 'fixed':\n print('REPRODUCED_REPO_BUG'); sys.exit(1)\nprint('passed')", encoding="utf-8")
+    target.write_text("broken", encoding="utf-8")
+    before = check(tmp_path, script, project)
+    target.write_text("fixed", encoding="utf-8")
+    after = check(tmp_path, script, project)
+    patch = tmp_path / "fix.patch"
+    patch.write_text("candidate patch evidence", encoding="utf-8")
+    report_path = tmp_path / "result.json"
+    report_path.write_text(json.dumps({"status": "verified", "base": "abc", "before": before, "after": after,
+        "patch": str(patch), "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest(),
+        "check_sha256": hashlib.sha256(script.read_bytes()).hexdigest()}), encoding="utf-8")
+    context = TaskContext.create({"title": "bug"}, 11, "a/b", tmp_path, tmp_path)
+    result = WorkflowResult(context, ClassificationResult("bug", "error"),
+                            DiagnosisResult("confirmed_repo_bug", "candidate.txt"), repair_outcome(report_path))
+    finish_bug(result)
+    assert result.repair.validation.reproduced and result.repair.validation.regression_passed
+    assert result.outcome == "awaiting_review" and "待人工审核" in result.reply.body
+    assert result.reply.requires_review and not result.reply.published
+    assert asdict(result.repair)["validation"]["scope"] == "generated_regression_script"

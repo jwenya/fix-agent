@@ -2,10 +2,8 @@
 
 import hashlib
 import json
-import os
 import re
 import subprocess
-import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -14,10 +12,11 @@ from prompt_loader import load_prompt
 from project_settings import ProjectConfig, load_project_config
 
 from terminal_ui import event
+from validation import check, repair_outcome
 
 from mini_runner import StageResult, verification_env, verification_python
 from dataclasses import asdict, replace
-from contracts import ExecutionRequest, ExecutionResult, RepairOutcome, RepairRequest, ValidationResult, read_report, write_report
+from contracts import ExecutionRequest, ExecutionResult, RepairOutcome, RepairRequest, read_report, write_report
 
 RECORDS = Path(__file__).resolve().parent / "records"
 
@@ -105,26 +104,6 @@ def stage(repo: Path, output: Path, task: dict, instructions: str, *, deliver_ch
         compile(code, str(task["check_script"]), "exec")
         return code
     return ""
-
-
-def check(repo: Path, script: Path, project: ProjectConfig | None = None, *, timeout: float = 120) -> dict:
-    started = time.monotonic()
-    try:
-        result = subprocess.run(
-            [str(verification_python(project)), "-B", str(script)], cwd=repo,
-            env=os.environ | verification_env(project) | {"PYTHONPATH": str(repo), "PYTHONIOENCODING": "utf-8"},
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", timeout=timeout,
-        )
-        return asdict(ExecutionResult(script.stem, "finished", result.returncode, result.stdout,
-                                     duration_seconds=time.monotonic() - started))
-    except (subprocess.TimeoutExpired, OSError, ValueError) as error:
-        output = getattr(error, "output", "") or ""
-        if isinstance(output, bytes):
-            output = output.decode("utf-8", errors="replace")
-        return asdict(ExecutionResult(script.stem, "timeout" if isinstance(error, subprocess.TimeoutExpired) else "failed",
-                                     output=output + "\n" + str(error), error_type=type(error).__name__,
-                                     duration_seconds=time.monotonic() - started))
 
 
 def repair_issue(issue: dict, number: int, evidence: str, source: Path | None = None, *, project: ProjectConfig | None = None,
@@ -244,33 +223,4 @@ def repair_request(request: RepairRequest, *, project: ProjectConfig | None = No
                                     "error": str(error), "error_type": type(error).__name__})
     outcome = repair_outcome(path)
     write_report(path, read_report(path) | {"outcome": asdict(outcome)})
-    return outcome
-
-
-def repair_outcome(path: Path) -> RepairOutcome:
-    """Read current or legacy evidence without changing the original artifacts."""
-    report = read_report(path)
-    before, after = report.get("before"), report.get("after")
-    reproduced = bool(before and before.get("returncode") == 1 and "REPRODUCED_REPO_BUG" in before.get("output", ""))
-    passed = bool(reproduced and after and after.get("returncode") == 0)
-    patch = report.get("patch")
-    script = path.parent / "check.py"
-    frozen = bool(script.is_file() and report.get("check_sha256") and
-                  hashlib.sha256(script.read_bytes()).hexdigest() == report["check_sha256"])
-    patch_exists = bool(patch and Path(patch).is_file() and Path(patch).stat().st_size)
-    patch_hash = hashlib.sha256(Path(patch).read_bytes()).hexdigest() if patch_exists else None
-    ready = report["status"] == "verified" and passed and frozen and patch_exists
-    if report.get("patch_sha256") and patch_hash != report["patch_sha256"]:
-        ready = False
-    snapshot = report.get("base")
-    if patch_hash:
-        snapshot = f"{snapshot}+patch:{patch_hash}"
-    validation = ValidationResult("candidate_patch", snapshot, before, after, report.get("check_sha256"),
-                                  reproduced=reproduced, regression_passed=passed,
-                                  failed_checks=tuple(name for name, ok in [("regression", passed), ("frozen_script", frozen),
-                                                     ("patch_delivery", ready)] if not ok))
-    outcome = RepairOutcome(report["status"], str(path), patch, validation,
-                            "ready_for_review" if ready else "not_deliverable",
-                            tuple(report.get("changed_files", [])), report.get("error"),
-                            "human_review" if ready else "inspect_logs_and_missing_conditions")
     return outcome

@@ -95,6 +95,7 @@ class DiagnosisResult:
     missing_information: list[str] = field(default_factory=list)
     log_ref: str = ""
     parse_status: str = "valid"
+    reply_draft: str = ""
 
     @classmethod
     def from_text(cls, text: str, log_ref: str = "") -> "DiagnosisResult":
@@ -111,10 +112,12 @@ class DiagnosisResult:
             summary = data.get("summary", evidence)
             if not isinstance(summary, str):
                 raise ValueError("summary must be a string")
+            public = text.rpartition("<final_reply>")[2]
+            reply, closing, _ = public.partition("</final_reply>")
             return cls(status, evidence.strip(), summary,
                        strings(data.get("suspected_files", []), "suspected_files"),
                        strings(data.get("reproduction_steps", []), "reproduction_steps"),
-                       strings(data.get("missing_information", []), "missing_information"), log_ref)
+                       strings(data.get("missing_information", []), "missing_information"), log_ref, reply_draft=reply.strip() if closing else "")
         except (ValueError, IndexError) as error:
             return cls("unconfirmed", str(error), log_ref=log_ref, parse_status="invalid")
 

@@ -20,7 +20,9 @@ def load_project_config() -> ProjectConfig:
     # Defaults retain compatibility with existing interpreter-only configurations.
     values = {
         "github_repo": data.get("github_repo", "likyoo/open-cd"),
-        "source_root": data.get("source_root", r"D:\大二\open-cd\open-cd"),
+        "source_root": os.environ.get("OPENCD_SOURCE_ROOT") or data.get(
+            "source_root", r"D:\大二\open-cd\open-cd" if os.name == "nt" else "../../open-cd"
+        ),
         "verification_python": os.environ.get("OPENCD_VERIFY_PYTHON") or data.get("verification_python", sys.executable),
     }
     for key, value in values.items():

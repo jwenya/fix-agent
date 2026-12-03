@@ -11,7 +11,7 @@ from pathlib import Path
 
 from project_settings import load_project_config
 
-from terminal_ui import event, header, show_reply
+from terminal_ui import event, header, show_workflow
 
 from classifier import classify_issue
 from github_client import fetch_issue
@@ -38,8 +38,7 @@ def handle_issue(issue: dict, number: int, classification: dict, classify_only: 
         event("分类", result.classification.category)
         if classify_only or options.get("verbose"):
             event("依据", result.classification.reason)
-    if result.reply:
-        show_reply(result.reply.body)
+    show_workflow(result)
     event("汇总记录", context.artifact_root / "workflow.result.json")
     return result
 

@@ -4,7 +4,7 @@ from prompt_loader import load_prompt
 from project_settings import ProjectConfig, load_project_config
 
 from mini_runner import run_readonly_task
-from terminal_ui import analysis, show_reply
+from terminal_ui import analysis
 from contracts import ClassificationResult, ReplyRequest, ReplyResult, TaskContext, save_reply
 
 
@@ -31,7 +31,6 @@ def answer_issue(issue: dict, number: int, *, project: ProjectConfig | None = No
         raise ValueError(f"Mini 未提交可回复正文，查看 {stage.trajectory_path}")
     reply = body[0].strip()
     stage.save_reply(reply)
-    show_reply(reply)
     if context and classification:
         return save_reply(ReplyRequest(context, classification), reply, str(stage.trajectory_path))
     return None

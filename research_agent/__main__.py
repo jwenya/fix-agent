@@ -6,12 +6,22 @@ import typer
 
 from .arxiv import DEFAULT_QUERY, SHANGHAI
 from .discovery import discover
+from .paper_workflow import integrate
+from .paper_collection import review_candidate
+from .paper_harness import resume_command
+from .paper_batch import batch
 from .repository import audit
+from .workspace_cli import app as workspace_app
 
-app = typer.Typer(help="Open-CD paper discovery. Metadata and review candidates only.")
+app = typer.Typer(help="Open-CD paper discovery, screening and single-paper integration.")
 
 
 app.command()(audit)
+app.command()(integrate)
+app.command("review")(review_candidate)
+app.command("resume")(resume_command)
+app.command("batch")(batch)
+app.add_typer(workspace_app, name="workspace")
 
 
 @app.callback()

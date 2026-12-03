@@ -189,3 +189,13 @@ pyrightconfig.json
 
 # Local research metadata, cache and reports
 /research_records/
+
+# Machine-specific workspace roots
+/research_agent/workspace_config.local.json
+
+# Local credentials, machine configuration and execution artifacts
+.env.*
+!.env.example
+/issue_agent/records/
+/issue_agent/project_config.json
+/research_agent/*.local.json
